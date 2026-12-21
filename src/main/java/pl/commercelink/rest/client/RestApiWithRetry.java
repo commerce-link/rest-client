@@ -57,6 +57,10 @@ public class RestApiWithRetry {
         return executeWithAuthRetry(() -> restApi.post(endpoint, body, headers, responseType));
     }
 
+    public <T> T postFileWithAuthRetry(String url, byte[] content, String contentType, Class<T> responseType) {
+        return executeWithAuthRetry(() -> restApi.postFile(url, content, contentType, responseType));
+    }
+
     public <T> T putWithAuthRetry(String endpoint, Object body, Class<T> responseType) {
         return executeWithAuthRetry(() -> restApi.put(endpoint, body, responseType));
     }

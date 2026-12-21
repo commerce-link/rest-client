@@ -4,7 +4,7 @@ A lightweight REST client library for building integrations with external APIs t
 
 ## Features
 
-- **HTTP client** (`RestApi`) — GET, POST, PUT, DELETE with JSON serialization, custom headers, and bearer token support
+- **HTTP client** (`RestApi`) — GET, POST, PUT, DELETE with JSON serialization, custom headers, and bearer token support, plus raw file upload to a full URL (`postFile`)
 - **Automatic token refresh** (`RestApiWithRetry`) — on 401 Unauthorized, retries with the cached access token first and, if that is also rejected, with a freshly renewed one
 - **OAuth2 authorization flow** (`OAuth2AuthorizationService`) — handles token acquisition, refresh, and storage via pluggable stores
 - **Pluggable credential and token storage** — implement `OAuth2CredentialStore` and `OAuth2TokenStore` to use any backend (AWS, database, file, etc.)
