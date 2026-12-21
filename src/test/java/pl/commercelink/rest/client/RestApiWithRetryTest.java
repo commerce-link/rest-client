@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -20,6 +21,7 @@ class RestApiWithRetryTest {
         final List<String> tokensSet = new ArrayList<>();
         /** Per-request headers forwarded by the 4-arg overloads, one entry per API call. */
         final List<Map<String, String>> headersSeen = new ArrayList<>();
+        final List<byte[]> filesSent = new ArrayList<>();
         int calls;
 
         FakeRestApi(String acceptedToken) {
@@ -61,6 +63,12 @@ class RestApiWithRetryTest {
                            Class<T> responseType) {
             headersSeen.add(headers);
             return fetch(endpoint, params, responseType);
+        }
+
+        @Override
+        public <T> T postFile(String url, byte[] content, String contentType, Class<T> responseType) {
+            filesSent.add(content);
+            return fetch(url, Map.of(), responseType);
         }
 
         @Override
@@ -389,5 +397,24 @@ class RestApiWithRetryTest {
         assertEquals("application/octet-stream", response.contentType());
         assertEquals(List.of("at-cached", "at-renewed"), api.tokensSet);
         assertEquals(Map.of("Accept", "application/octet-stream"), api.headersSeen.get(0));
+    }
+
+    @Test
+    void postFileRenewsTheTokenAfter401AndResendsTheSameBytes() {
+        // given
+        FakeRestApi api = new FakeRestApi("at-renewed");
+        RestApiWithRetry retry = new RestApiWithRetry(api, () -> "at-cached", () -> "at-renewed");
+        byte[] image = {1, 2, 3};
+
+        // when
+        String answer = retry.postFileWithAuthRetry("https://upload.example/sale/images", image, "image/png",
+                String.class);
+
+        // then
+        assertEquals("ok", answer);
+        assertEquals(List.of("at-cached", "at-renewed"), api.tokensSet);
+        assertEquals(3, api.filesSent.size());
+        assertArrayEquals(image, api.filesSent.get(0));
+        assertArrayEquals(image, api.filesSent.get(2));
     }
 }

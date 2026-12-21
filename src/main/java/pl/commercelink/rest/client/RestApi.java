@@ -81,6 +81,17 @@ public class RestApi {
         return execute(buildPost(endpoint, body, headers), responseType);
     }
 
+    /**
+     * POST of raw file bytes to a full URL, not appended to the base URL: file uploads may live on another host than
+     * the API. The bearer token and default headers are sent as usual; contentType replaces any default Content-Type.
+     */
+    public <T> T postFile(String url, byte[] content, String contentType, Class<T> responseType) {
+        HttpRequest request = buildRequest(url, Map.of("Content-Type", contentType))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(content))
+                .build();
+        return execute(request, responseType);
+    }
+
     public <T> T put(String endpoint, Object body, Class<T> responseType) {
         return execute(buildPut(endpoint, body), responseType);
     }
