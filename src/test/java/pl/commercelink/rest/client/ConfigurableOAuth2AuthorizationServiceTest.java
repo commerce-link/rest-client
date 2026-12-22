@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConfigurableOAuth2AuthorizationServiceTest {
@@ -266,6 +267,57 @@ class ConfigurableOAuth2AuthorizationServiceTest {
         assertEquals("rt-new", storedRefreshToken.getTokenValue());
         assertEquals(refreshTokenExpirationInSeconds * 1000,
                 storedRefreshToken.getExpiresAt().toEpochMilli() - storedRefreshToken.getIssuedAt().toEpochMilli());
+    }
+
+    @Test
+    void failureBetweenTheTwoTokenWritesKeepsTheConnection() throws Exception {
+        // given: the store fails on the access token, the second write of the pair, as a crash between them would
+        String storeId = "store-" + UUID.randomUUID();
+        FakeOAuth2TokenStore tokenStore = new FakeOAuth2TokenStore(
+                new OAuth2RefreshToken("rt-old", Instant.now(), Instant.now().plusSeconds(3600)));
+        tokenStore.failingTokenType = ConfigurableOAuth2AuthorizationService.ACCESS_TOKEN;
+        SingleUseRefreshTokenHttpClient httpClient =
+                new SingleUseRefreshTokenHttpClient("rt-old", tokenResponse("at-new", "rt-new"));
+        httpClient.releaseFirstCall.countDown();
+        List<String> lostConnections = new ArrayList<>();
+        ConfigurableOAuth2AuthorizationService service = service(tokenStore, httpClient, lostConnections);
+        assertThrows(IllegalStateException.class, () -> service.getAccessToken(storeId));
+
+        // when
+        tokenStore.failingTokenType = null;
+        String accessToken = service.getAccessToken(storeId);
+
+        // then
+        assertEquals("at-new", accessToken);
+        assertTrue(lostConnections.isEmpty());
+    }
+
+    @Test
+    void responseWithoutANewRefreshTokenKeepsTheStoredOne() throws Exception {
+        // given: RFC 6749 section 6 lets the server keep the refresh token
+        String storeId = "store-" + UUID.randomUUID();
+        FakeOAuth2TokenStore tokenStore = new FakeOAuth2TokenStore(
+                new OAuth2RefreshToken("rt-old", Instant.now(), Instant.now().plusSeconds(3600)));
+        ConfigurableOAuth2AuthorizationService service = service(tokenStore,
+                new RespondingJsonHttpClient(new ObjectMapper().readValue(
+                        "{\"access_token\":\"at-new\",\"expires_in\":43199}", OAuth2AuthorizationResponse.class)), new ArrayList<>());
+
+        // when
+        String accessToken = service.getAccessToken(storeId);
+
+        // then
+        assertEquals("at-new", accessToken);
+        assertEquals("at-new", tokenStore.accessToken.getTokenValue());
+        assertEquals("rt-old", tokenStore.refreshToken.getTokenValue());
+    }
+
+    private static ConfigurableOAuth2AuthorizationService service(FakeOAuth2TokenStore tokenStore,
+                                                                  JsonHttpClient httpClient,
+                                                                  List<String> lostConnections) {
+        return new ConfigurableOAuth2AuthorizationService(
+                new FakeOAuth2CredentialStore(new OAuth2Secrets("client-id", "client-secret")), tokenStore, httpClient,
+                "allegro", "https://allegro.pl/auth/oauth/token", "https://allegro.pl/auth/oauth/token", 3600L,
+                lostConnections::add);
     }
 
     @Test
@@ -817,6 +869,7 @@ class ConfigurableOAuth2AuthorizationServiceTest {
         private volatile Object storedAccessToken;
         private volatile Object storedRefreshToken;
         private final List<String> deletedTokenTypes = new ArrayList<>();
+        private String failingTokenType;
 
         FakeOAuth2TokenStore(OAuth2RefreshToken refreshToken) {
             this(null, refreshToken);
@@ -841,6 +894,9 @@ class ConfigurableOAuth2AuthorizationServiceTest {
 
         @Override
         public void storeToken(String key, String tokenName, String tokenType, Object token) {
+            if (tokenType.equals(failingTokenType)) {
+                throw new IllegalStateException("token store unavailable");
+            }
             if (ConfigurableOAuth2AuthorizationService.ACCESS_TOKEN.equals(tokenType)) {
                 storedAccessToken = token;
                 accessToken = (OAuth2AccessToken) token;

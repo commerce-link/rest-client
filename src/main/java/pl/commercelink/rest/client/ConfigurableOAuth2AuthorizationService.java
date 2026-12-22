@@ -299,10 +299,14 @@ public class ConfigurableOAuth2AuthorizationService {
         return null;
     }
 
+    /**
+     * The refresh token goes first: it may be single-use (Allegro), so a failure between the two writes must not leave
+     * the new access token next to a refresh token that is already spent. A response without a refresh token means the
+     * current one stays valid (RFC 6749, section 6).
+     */
     private void storeCredentials(String storeId, OAuth2AuthorizationResponse authResponse) {
         long now = clock.millis();
         long accessTokenExpiryTime = now + authResponse.getExpiresIn() * 1000;
-        long refreshTokenExpiryTime = now + refreshTokenExpirationInSeconds * 1000;
 
         OAuth2AccessToken accessToken = new OAuth2AccessToken(
                 authResponse.getAccessToken(),
@@ -310,14 +314,14 @@ public class ConfigurableOAuth2AuthorizationService {
                 Instant.ofEpochMilli(accessTokenExpiryTime)
         );
 
-        OAuth2RefreshToken refreshToken = new OAuth2RefreshToken(
-                authResponse.getRefreshToken(),
-                Instant.ofEpochMilli(now),
-                Instant.ofEpochMilli(refreshTokenExpiryTime)
-        );
-
+        if (authResponse.getRefreshToken() != null) {
+            tokenStore.storeToken(storeId, tokenName, REFRESH_TOKEN, new OAuth2RefreshToken(
+                    authResponse.getRefreshToken(),
+                    Instant.ofEpochMilli(now),
+                    Instant.ofEpochMilli(now + refreshTokenExpirationInSeconds * 1000)
+            ));
+        }
         tokenStore.storeToken(storeId, tokenName, ACCESS_TOKEN, accessToken);
-        tokenStore.storeToken(storeId, tokenName, REFRESH_TOKEN, refreshToken);
     }
 
     private Map<String, String> getAuthorizationRequestParams(OAuth2Secrets secrets) {

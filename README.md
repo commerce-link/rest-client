@@ -33,6 +33,8 @@ RestApiWithRetry retrying = new RestApiWithRetry(
 MyResponse renewedResponse = retrying.fetchWithAuthRetry("/endpoint", Map.of(), MyResponse.class);
 ```
 
+The request timeout (60 s by default, `RestApi.builder(url).requestTimeout(...)`) covers the whole response, body included; the token endpoints use the default.
+
 Renewal runs at most once per 60 s per store and token name, a window shared across all `ConfigurableOAuth2AuthorizationService` instances in the JVM. When the refresh token is rejected and the secrets contain a username, the service falls back to the password grant; a failed fallback with a 4xx status marks the connection lost.
 
 To use OAuth2 authorization, extend `OAuth2AuthorizationService` and provide implementations of `OAuth2TokenStore` and `OAuth2CredentialStore` for your storage backend.
